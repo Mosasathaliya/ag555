@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { ChatConfig, ChatMessage } from '@/lib/types';
 import { defaultChatConfig, CHAT_SESSION_KEY } from '@/lib/config';
 import { useToast } from '@/hooks/use-toast';
+import { conversationalChat } from '@/ai/flows/conversational-chat';
 
 export function useChat(options: Partial<ChatConfig>) {
   const { toast } = useToast();
@@ -39,6 +40,8 @@ export function useChat(options: Partial<ChatConfig>) {
     setMessages(prev => [...prev, userMessage]);
     setIsLoading(true);
 
+    let botMessageText: string | null = null;
+
     try {
       const response = await fetch(config.webhookUrl, {
         method: config.webhookConfig?.method || 'POST',
@@ -59,16 +62,21 @@ export function useChat(options: Partial<ChatConfig>) {
       }
 
       const responseText = await response.text();
-      let botMessageText = 'Sorry, I did not understand that.';
       
       if (responseText) {
         try {
           const data = JSON.parse(responseText);
-          botMessageText = data.text || botMessageText;
+          if (data.text) {
+            botMessageText = data.text;
+          }
         } catch (e) {
           console.error('Failed to parse JSON from response:', responseText);
-          throw new Error('Received an invalid response from the server.');
         }
+      }
+
+      if (!botMessageText) {
+        const aiResponse = await conversationalChat({ message: text });
+        botMessageText = aiResponse.response;
       }
 
       const botMessage: ChatMessage = {

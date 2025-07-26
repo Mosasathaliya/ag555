@@ -1,7 +1,7 @@
 import type { ChatConfig } from '@/lib/types';
 
 export const defaultChatConfig: ChatConfig = {
-  webhookUrl: 'http://localhost:5678/webhook/c41475c1-0996-4e1a-b5b8-8a700bfb6e4f/chat',
+  webhookUrl: 'http://localhost:5678/webhook/efebf2a1a5ca4a2c9f15fed7b4da32f3/chat',
   webhookConfig: {
     method: 'POST',
     headers: {},
