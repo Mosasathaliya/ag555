@@ -1,0 +1,149 @@
+'use client';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import type { ChatConfig, ChatMessage } from '@/lib/types';
+import { defaultChatConfig, CHAT_SESSION_KEY } from '@/lib/config';
+import { useToast } from '@/hooks/use-toast';
+
+export function useChat(options: Partial<ChatConfig>) {
+  const { toast } = useToast();
+  const config = useMemo(() => ({ ...defaultChatConfig, ...options }), [options]);
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [hasStarted, setHasStarted] = useState(false);
+
+  const i18nStrings = useMemo(() => {
+    return config.i18n?.[config.defaultLanguage || 'en'] || defaultChatConfig.i18n!['en'];
+  }, [config.i18n, config.defaultLanguage]);
+
+  useEffect(() => {
+    const storedSessionId = localStorage.getItem(CHAT_SESSION_KEY);
+    if (storedSessionId && config.loadPreviousSession) {
+      setSessionId(storedSessionId);
+      // We don't auto-load the session here to avoid flashing content.
+      // loadSession can be called manually when the chat opens.
+    }
+  }, [config.loadPreviousSession]);
+
+  const sendMessage = useCallback(async (text: string) => {
+    if (!text.trim() || !sessionId) return;
+    
+    const userMessage: ChatMessage = {
+      id: Date.now().toString(),
+      text,
+      sender: 'user',
+      timestamp: Date.now(),
+    };
+    setMessages(prev => [...prev, userMessage]);
+    setIsLoading(true);
+
+    try {
+      const response = await fetch(config.webhookUrl, {
+        method: config.webhookConfig?.method || 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...config.webhookConfig?.headers,
+        },
+        body: JSON.stringify({
+          action: 'sendMessage',
+          [config.chatSessionKey!]: sessionId,
+          [config.chatInputKey!]: text,
+          ...config.metadata,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Network response was not ok');
+      }
+
+      const data = await response.json();
+      const botMessageText = data.text || 'Sorry, I did not understand that.';
+      
+      const botMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        text: botMessageText,
+        sender: 'bot',
+        timestamp: Date.now(),
+      };
+      setMessages(prev => [...prev, botMessage]);
+
+    } catch (error) {
+      console.error('Failed to send message:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to send message. Please check webhook settings.',
+      });
+      const errorMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        text: "I couldn't connect to the server. Please try again later.",
+        sender: 'system',
+        timestamp: Date.now(),
+      };
+      setMessages(prev => [...prev, errorMessage]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [sessionId, config, toast]);
+
+  const startNewSession = useCallback(() => {
+    const newSessionId = crypto.randomUUID();
+    localStorage.setItem(CHAT_SESSION_KEY, newSessionId);
+    setSessionId(newSessionId);
+
+    const initialSystemMessages: ChatMessage[] = (config.initialMessages || []).map((text, index) => ({
+      id: `initial-${index}`,
+      text,
+      sender: 'system',
+      timestamp: Date.now() + index,
+    }));
+    setMessages(initialSystemMessages);
+    setHasStarted(true);
+  }, [config.initialMessages]);
+
+  const loadSession = useCallback(async () => {
+    if (!sessionId || !config.loadPreviousSession || hasStarted) {
+      if (!hasStarted) startNewSession();
+      return;
+    }
+    
+    setIsLoading(true);
+    try {
+      const response = await fetch(config.webhookUrl, {
+        method: config.webhookConfig?.method || 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...config.webhookConfig?.headers,
+        },
+        body: JSON.stringify({
+          action: 'loadPreviousSession',
+          [config.chatSessionKey!]: sessionId,
+        }),
+      });
+
+      if (!response.ok) throw new Error('Failed to load session');
+      
+      const sessionMessages: ChatMessage[] = await response.json();
+      if (sessionMessages && sessionMessages.length > 0) {
+        setMessages(sessionMessages);
+      } else {
+        startNewSession();
+      }
+      setHasStarted(true);
+    } catch (error) {
+      console.error('Failed to load previous session:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Could not load previous session.',
+      });
+      startNewSession(); // Start a fresh session on error
+    } finally {
+      setIsLoading(false);
+    }
+  }, [sessionId, config, hasStarted, startNewSession, toast]);
+
+  return { messages, isLoading, sendMessage, startNewSession, loadSession, i18nStrings, config, hasStarted };
+}
