@@ -55,7 +55,7 @@ export function useChat(options: Partial<ChatConfig>) {
       });
 
       if (!response.ok) {
-        throw new Error('Network response was not ok');
+        throw new Error(`Network response was not ok. Status: ${response.status}`);
       }
 
       const data = await response.json();
@@ -71,14 +71,19 @@ export function useChat(options: Partial<ChatConfig>) {
 
     } catch (error) {
       console.error('Failed to send message:', error);
+      const isCorsError = error instanceof TypeError && error.message === 'Failed to fetch';
+      const errorMessageText = isCorsError
+        ? "I couldn't connect due to a CORS issue. Please ensure this domain is allowed in your n8n workflow's CORS settings."
+        : "I couldn't connect to the server. Please check the webhook URL and try again later.";
+      
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'Failed to send message. Please check webhook settings.',
+        description: isCorsError ? 'CORS error: Check your n8n workflow settings.' : 'Failed to send message. Please check webhook settings.',
       });
       const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
-        text: "I couldn't connect to the server. Please try again later.",
+        text: errorMessageText,
         sender: 'system',
         timestamp: Date.now(),
       };
@@ -93,13 +98,13 @@ export function useChat(options: Partial<ChatConfig>) {
     localStorage.setItem(CHAT_SESSION_KEY, newSessionId);
     setSessionId(newSessionId);
 
-    const initialSystemMessages: ChatMessage[] = (config.initialMessages || []).map((text, index) => ({
+    const initialBotMessages: ChatMessage[] = (config.initialMessages || []).map((text, index) => ({
       id: `initial-${index}`,
       text,
-      sender: 'system',
+      sender: 'bot',
       timestamp: Date.now() + index,
     }));
-    setMessages(initialSystemMessages);
+    setMessages(initialBotMessages);
     setHasStarted(true);
   }, [config.initialMessages]);
 
@@ -125,19 +130,23 @@ export function useChat(options: Partial<ChatConfig>) {
 
       if (!response.ok) throw new Error('Failed to load session');
       
-      const sessionMessages: ChatMessage[] = await response.json();
+      const sessionData = await response.json();
+      const sessionMessages: ChatMessage[] = Array.isArray(sessionData) ? sessionData : [];
+
       if (sessionMessages && sessionMessages.length > 0) {
         setMessages(sessionMessages);
       } else {
+        // If session is empty, still show initial messages
         startNewSession();
       }
       setHasStarted(true);
     } catch (error) {
       console.error('Failed to load previous session:', error);
+      const isCorsError = error instanceof TypeError && error.message === 'Failed to fetch';
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'Could not load previous session.',
+        description: isCorsError ? 'CORS error on session load. Check n8n settings.' : 'Could not load previous session.',
       });
       startNewSession(); // Start a fresh session on error
     } finally {
