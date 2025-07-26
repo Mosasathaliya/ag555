@@ -58,9 +58,19 @@ export function useChat(options: Partial<ChatConfig>) {
         throw new Error(`Network response was not ok. Status: ${response.status}`);
       }
 
-      const data = await response.json();
-      const botMessageText = data.text || 'Sorry, I did not understand that.';
+      const responseText = await response.text();
+      let botMessageText = 'Sorry, I did not understand that.';
       
+      if (responseText) {
+        try {
+          const data = JSON.parse(responseText);
+          botMessageText = data.text || botMessageText;
+        } catch (e) {
+          console.error('Failed to parse JSON from response:', responseText);
+          throw new Error('Received an invalid response from the server.');
+        }
+      }
+
       const botMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         text: botMessageText,
