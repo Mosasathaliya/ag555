@@ -65,12 +65,17 @@ export function useChat(options: Partial<ChatConfig>) {
       
       if (responseText) {
         try {
+          // First, assume it's the n8n format { "text": "..." }
           const data = JSON.parse(responseText);
           if (data.text) {
             botMessageText = data.text;
+          } else {
+            // If no 'text' property, show raw response
+            botMessageText = responseText;
           }
         } catch (e) {
-          console.error('Failed to parse JSON from response:', responseText);
+          // If it's not valid JSON, just show the raw text response.
+          botMessageText = responseText;
         }
       }
 
